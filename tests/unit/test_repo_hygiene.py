@@ -79,5 +79,35 @@ class PublicTemplatesTests(unittest.TestCase):
             self.assertRegex(text, rf"(?m)^{package}\b", package)
 
 
+class InstallerTests(unittest.TestCase):
+    def setUp(self):
+        self.iss = (ROOT / "installer.iss").read_text(encoding="utf-8")
+
+    def test_the_version_is_consistent_everywhere(self):
+        from v2 import __version__
+        self.assertEqual(__version__, "2.0.1")
+        self.assertIn(f'#define MyAppVersion "{__version__}"', self.iss)
+        self.assertIn(__version__, (ROOT / "README.md").read_text(encoding="utf-8"))
+        self.assertIn(f"`{__version__}`", (ROOT / "RELEASE_NOTES_V2.md").read_text(encoding="utf-8").splitlines()[2])
+
+    def test_installs_per_user_without_administrator_rights(self):
+        for line in ("AppName=SignalBot V2", "AppVersion={#MyAppVersion}", r"DefaultDirName={localappdata}\SignalBotV2",
+                     "PrivilegesRequired=lowest", r"OutputDir=..\dist\installer",
+                     "OutputBaseFilename=SignalBotV2_Setup_{#MyAppVersion}", "Compression=lzma2", "SolidCompression=yes"):
+            self.assertIn(line, self.iss.splitlines())
+
+    def test_user_data_is_neither_shipped_nor_overwritten_nor_removed(self):
+        files = next(line for line in self.iss.splitlines() if line.startswith("Source:"))
+        for pattern in ("data\\*", "logs\\*", ".env", "*.db", "*.session*"):
+            self.assertIn(pattern, files.split('Excludes: "')[1].split('"')[0].split(","))
+        for folder in ("data", "logs"):
+            self.assertRegex(self.iss, rf'Name: "{{app}}\\{folder}"; Flags: uninsneveruninstall')
+
+    def test_shortcuts_point_to_the_executable_and_the_desktop_one_is_optional(self):
+        self.assertIn(r'Name: "{group}\SignalBot V2"; Filename: "{app}\SignalBotV2.exe"', self.iss)
+        self.assertIn(r'Name: "{autodesktop}\SignalBot V2"; Filename: "{app}\SignalBotV2.exe"; Tasks: desktopicon', self.iss)
+        self.assertRegex(self.iss, r'Name: "desktopicon";.*Flags: unchecked')
+
+
 if __name__ == "__main__":
     unittest.main()

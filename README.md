@@ -1,4 +1,4 @@
-# SignalBot V2
+# SignalBot V2 (version 2.0.1)
 
 Robot de trading qui lit les signaux d'un canal Telegram et les exécute sur un ou plusieurs comptes MetaTrader 5, avec une interface LCARS « Picard ».
 
@@ -50,6 +50,16 @@ python build.py
 ```
 
 L'exécutable est généré dans `dist/SignalBotV2/SignalBotV2.exe` (mode dossier). Placez votre `.env` à côté de l'exécutable.
+
+### Installateur (Inno Setup)
+
+Après `python build.py`, compilez l'installateur avec [Inno Setup 6](https://jrsoftware.org/isinfo.php) :
+
+```powershell
+ISCC installer.iss
+```
+
+Il produit `dist/installer/SignalBotV2_Setup_2.0.1.exe`. L'installation se fait dans `%LOCALAPPDATA%\SignalBotV2` sans droits administrateur. Les dossiers `data\` et `logs\` ainsi que le `.env` ne sont ni embarqués ni écrasés lors d'une mise à jour.
 
 ## Tests
 

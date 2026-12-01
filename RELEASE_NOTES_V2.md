@@ -1,10 +1,12 @@
 # SignalBot V2 — Note de mise à jour (V1 → V2)
 
-Version : `2.0.0-dev` · Exécutable : `dist/SignalBotV2/SignalBotV2.exe` · Fichiers V1 : **inchangés**.
+Version : `2.0.1` · Exécutable : `dist/SignalBotV2/SignalBotV2.exe` · Installateur : `dist/installer/SignalBotV2_Setup_2.0.1.exe` · Fichiers V1 : **inchangés**.
 
 ---
 
 ## 1. Résumé exécutif
+
+**Nouveautés de la 2.0.1 :** installateur Windows (Inno Setup, installation dans `%LOCALAPPDATA%\SignalBotV2` sans droits administrateur, données utilisateur préservées à la mise à jour) et stratégie hybride des terminaux MT5.
 
 **Pourquoi cette refonte ?** L'audit de la V1 a montré un code difficile à faire évoluer et risqué avec un compte réel : fichiers « fourre-tout » (`app_gui.py`, `main.py`), configuration rechargée à chaud via `importlib.reload`, JSON plats, mots de passe en clair, reconnexions MT5 répétées, et une interface qui parlait directement à MetaTrader 5.
 
