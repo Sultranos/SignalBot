@@ -1,0 +1,58 @@
+# SignalBot V2
+
+Robot de trading qui lit les signaux d'un canal Telegram et les exécute sur un ou plusieurs comptes MetaTrader 5, avec une interface LCARS « Picard ».
+
+> Le trading comporte un risque de perte en capital. Ce logiciel est fourni sans garantie : testez-le d'abord sur un compte démo.
+
+## Présentation
+
+- **Architecture modulaire** : un moteur de décision en Python pur (`core/`) découplé de l'interface, du courtier et du stockage.
+  - `core/` : modèles, risque, plan d'exécution, suivi des trades, bus d'événements (aucune dépendance à MetaTrader5, Tk ou SQLite)
+  - `brokers/` : interface `Broker` et implémentation MT5 (un processus worker par terminal)
+  - `signals/` : parseur de signaux, correspondance des symboles, source Telegram (Telethon)
+  - `storage/` : SQLite (mode WAL) ; mots de passe MT5 dans le Gestionnaire d'identifiants Windows (`keyring`)
+  - `market/` : flux de prix public pour l'en-tête · `observability/` : logs rotatifs (secrets masqués) et audit JSONL des ordres
+  - `ui/` : interface `customtkinter`, abonnée uniquement au bus d'événements
+- **Protection FTMO** : chaque compte a un profil (`ftmo_challenge`, `ftmo_funded`, `personal_live`, `demo`) qui plafonne le drawdown journalier (4,5 % en réel) et le risque par trade (3 % en réel). Un compte hors plafond est refusé, le drawdown journalier est surveillé avec verrouillage du jour, les comptes sont badgés `[LIVE]` / `[DEMO]` et l'activation d'un compte réel demande une confirmation.
+- **Terminaux MT5** : le 1er compte actif utilise le terminal standard (`C:\Program Files\MetaTrader 5\terminal64.exe`, mode normal). À partir du 2e compte actif, chaque compte a une instance portable isolée pour tourner en parallèle sans conflit. Le terminal standard n'est jamais fermé par le bot.
+- **Interface LCARS Picard** : thèmes Picard (défaut), LCARS et Cyberpunk, couleurs personnalisables, en-tête de données en temps réel, pages Dashboard, Historique, Logs et Réglages, bouton d'urgence de fermeture de toutes les positions.
+
+## Prérequis
+
+- Windows, Python 3.10 ou supérieur
+- Terminal MetaTrader 5 installé (le module `MetaTrader5` n'existe que pour Windows)
+- Un compte Telegram et ses identifiants API (https://my.telegram.org)
+
+## Installation depuis les sources
+
+```powershell
+git clone <url-du-depot>
+cd <dossier-du-depot>
+python -m pip install -r requirements.txt
+python app.py
+```
+
+## Configuration
+
+1. Copiez `.env.example` en `.env` :
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+2. Renseignez au minimum `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` et `TELEGRAM_CHANNEL_ID` (les autres réglages ont une valeur par défaut). Ces réglages sont aussi modifiables dans l'interface (Réglages).
+3. Ajoutez vos comptes MT5 depuis la page **Dashboard** (login, serveur, mot de passe, profil). L'ordre de la liste est l'ordre de réaction.
+
+Le fichier `.env`, la base `data/signalbot_v2.db`, la session Telegram, les logs et les instances MT5 restent en local : ils sont exclus du dépôt par `.gitignore`. Ne publiez jamais vos identifiants.
+
+## Compilation
+
+```powershell
+python build.py
+```
+
+L'exécutable est généré dans `dist/SignalBotV2/SignalBotV2.exe` (mode dossier). Placez votre `.env` à côté de l'exécutable.
+
+## Tests
+
+```powershell
+python -m unittest discover -s tests -t .
+```

@@ -1,0 +1,27 @@
+# Identifiants, bases et sessions : jamais versionnés
+.env
+*.env
+accounts.json
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+*.session*
+*.jsonl
+
+# Données locales et compilation
+data/
+logs/
+mt5_instances/
+dist/
+build/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.spec
+
+# Environnements et éditeurs
+.venv/
+venv/
+.vscode/
+.idea/
