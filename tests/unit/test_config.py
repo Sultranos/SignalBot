@@ -19,10 +19,10 @@ class SettingsTests(unittest.TestCase):
         s = Settings.load(env={})
         self.assertIs(s.trading.risk_mode, RiskMode.STANDARD)
         self.assertAlmostEqual(s.trading.fixed_trade_risk_pct, 3.0)
-        self.assertEqual((s.trading.deviation, s.trading.safe_zone_ratio, s.mt5_timeout_ms), (20, 0.75, 30000))
+        self.assertEqual((s.trading.deviation, s.trading.safe_zone_ratio, s.mt5_timeout_ms), (30, 0.75, 30000))
         self.assertEqual((s.trading.layer_delay_2_s, s.trading.layer_delay_3_s), (120.0, 240.0))
         self.assertEqual(s.ui_theme, "PICARD")
-        self.assertIsNone(s.base_terminal)
+        self.assertEqual(s.base_terminal, r"C:\Program Files\MetaTrader 5\terminal64.exe")
 
     def test_v1_env_keys_and_units_are_understood(self):
         s = Settings.load(env={

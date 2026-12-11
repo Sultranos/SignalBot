@@ -85,7 +85,7 @@ class InstallerTests(unittest.TestCase):
 
     def test_the_version_is_consistent_everywhere(self):
         from v2 import __version__
-        self.assertEqual(__version__, "2.0.1")
+        self.assertEqual(__version__, "2.2.0")
         self.assertIn(f'#define MyAppVersion "{__version__}"', self.iss)
         self.assertIn(__version__, (ROOT / "README.md").read_text(encoding="utf-8"))
         self.assertIn(f"`{__version__}`", (ROOT / "RELEASE_NOTES_V2.md").read_text(encoding="utf-8").splitlines()[2])
@@ -102,6 +102,15 @@ class InstallerTests(unittest.TestCase):
             self.assertIn(pattern, files.split('Excludes: "')[1].split('"')[0].split(","))
         for folder in ("data", "logs"):
             self.assertRegex(self.iss, rf'Name: "{{app}}\\{folder}"; Flags: uninsneveruninstall')
+
+    def test_silent_updates_can_replace_and_relaunch_the_running_application(self):
+        lines = self.iss.splitlines()
+        self.assertIn("CloseApplications=yes", lines)
+        self.assertIn("RestartApplications=yes", lines)
+        run = [line for line in lines if line.startswith("Filename:") and "SignalBotV2.exe" in line]
+        self.assertTrue(any("skipifsilent" in line for line in run))  # assistant interactif : case « lancer »
+        self.assertTrue(any("Check: WizardSilent and AppNotRunning" in line and "skipifsilent" not in line for line in run))
+        self.assertIn("function AppNotRunning: Boolean;", self.iss)
 
     def test_shortcuts_point_to_the_executable_and_the_desktop_one_is_optional(self):
         self.assertIn(r'Name: "{group}\SignalBot V2"; Filename: "{app}\SignalBotV2.exe"', self.iss)

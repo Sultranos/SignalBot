@@ -171,6 +171,11 @@ class TradingParams:
     layer_delay_3_s: float = 240.0
     layering_min_range_points: float = 20.0
     max_deferred_retries: int = 3
+    be_auto_enabled: bool = True  # TP1 fermé : le SL du TP2 passe au break-even
+    be_offset_pips: float = 1.0  # coussin de sécurité au-delà du prix d'entrée (1 pip = 10 points)
+    max_spread_points: int = 0  # 0 = désactivé ; sinon aucune ouverture au-dessus de ce spread
+    trading_hours_enabled: bool = False
+    trading_hours_range: str = "08:00-21:00"  # "HH:MM-HH:MM", heure locale de la machine
 
     def validate(self) -> list[str]:
         problems: list[str] = []
@@ -189,6 +194,10 @@ class TradingParams:
                 problems.append(f"{name} doit être >= 0")
         if self.max_deferred_retries < 1:
             problems.append("max_deferred_retries doit être >= 1")
+        if not self.be_offset_pips >= 0:
+            problems.append("BE_OFFSET_PIPS doit être >= 0")
+        if self.max_spread_points < 0:
+            problems.append("MAX_SPREAD_POINTS doit être >= 0")
         return problems
 
 

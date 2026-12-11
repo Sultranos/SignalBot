@@ -6,12 +6,13 @@ ce module ne connaît pas le broker.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, datetime, time
 from decimal import Decimal
 
 from v2.core.models import (
-    AccountConfig, AccountState, RiskDecision, RiskMode, RiskState, Signal, SymbolSpec, TradingParams,
+    AccountConfig, AccountState, RiskDecision, RiskMode, RiskState, Signal, SymbolSpec, Tick, TradingParams,
 )
 
 logger = logging.getLogger(__name__)
@@ -68,6 +69,49 @@ def check_daily_drawdown(
             state, drawdown, False, f"Drawdown journalier max atteint (>= {max_daily_drawdown_pct}%)"
         )
     return DrawdownVerdict(state, drawdown, True)
+
+
+# --------------------------------------------------------------------------- filtres avant exécution
+
+def parse_hours_range(raw: str) -> tuple[time, time]:
+    """"HH:MM-HH:MM" -> (début, fin) ; ValueError avec un message clair si le format est invalide."""
+    match = re.fullmatch(r"\s*(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})\s*", raw or "")
+    if match is None:
+        raise ValueError("format attendu HH:MM-HH:MM (ex: 08:00-21:00)")
+    h1, m1, h2, m2 = (int(g) for g in match.groups())
+    if h1 > 23 or h2 > 23 or m1 > 59 or m2 > 59:
+        raise ValueError("heure invalide (de 00:00 à 23:59)")
+    if (h1, m1) == (h2, m2):
+        raise ValueError("le début et la fin doivent différer")
+    return time(h1, m1), time(h2, m2)
+
+
+def within_hours(now: time, start: time, end: time) -> bool:
+    """Début inclus, fin exclue ; une plage qui passe minuit (22:00-06:00) est gérée."""
+    return start <= now < end if start < end else (now >= start or now < end)
+
+
+def trading_hours_block(params: TradingParams, now: datetime) -> str:
+    """Raison du rejet d'un signal hors de la plage horaire configurée, ou "" s'il peut être traité."""
+    if not params.trading_hours_enabled:
+        return ""
+    try:
+        start, end = parse_hours_range(params.trading_hours_range)
+    except ValueError as exc:
+        return f"[FILTRE] Plage horaire invalide ({exc}) : signal refusé par sécurité"
+    if within_hours(now.time(), start, end):
+        return ""
+    return f"[FILTRE] Hors plage horaire de trading ({params.trading_hours_range}, il est {now:%H:%M})"
+
+
+def spread_block(params: TradingParams, tick: Tick, point: float) -> str:
+    """Raison du rejet si le spread dépasse `max_spread_points` (0 = filtre désactivé), sinon ""."""
+    if params.max_spread_points <= 0 or point <= 0:
+        return ""
+    spread = round((tick.ask - tick.bid) / point, 6)  # arrondi : 30.000000000004 ne doit pas dépasser 30
+    if spread <= params.max_spread_points:
+        return ""
+    return f"[FILTRE] Spread trop élevé : {spread:.0f} pts > {params.max_spread_points} pts"
 
 
 # --------------------------------------------------------------------------- taille de lot

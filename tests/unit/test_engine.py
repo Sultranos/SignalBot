@@ -228,7 +228,7 @@ class TrackingTests(EngineTestCase):
         session = self.open_trade()
         session.positions.discard(1001)  # TP1 touché côté broker
         self.assertEqual(self.engine.track_once(self.accounts), 0)
-        self.assertEqual(session.stops, [(1002, 2000.0)])
+        self.assertEqual(session.stops, [(1002, 2000.1)])  # entrée 2000 + offset par défaut de 1 pip (0.1)
         self.assertTrue(any("Break Even" in e.message for e in self.emitted(ev.TradeUpdated)))
 
     def test_trade_fully_closed_by_the_broker_leaves_tracking(self):

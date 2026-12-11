@@ -4,6 +4,7 @@ Abonnée uniquement au bus d'événements : aucun import de MetaTrader5, du mote
 """
 from __future__ import annotations
 
+import logging
 import queue
 import time
 from dataclasses import dataclass
@@ -16,7 +17,9 @@ from v2 import __version__
 from v2.config.settings import Settings
 from v2.core import events as ev
 from v2.core.events import EventBus
+from v2.core.updater import UpdateInfo, check_for_update, download_and_install_update
 from v2.storage import SqliteStorage
+from v2.ui.background import run_in_background
 from v2.ui.context import AppPaths, PageContext
 from v2.ui.controllers import AppController, PromptBroker, PromptRequest, UiEventPump
 from v2.ui.pages.dashboard import DashboardPage
@@ -29,8 +32,11 @@ from v2.ui.theme import Theme, ThemeStore, apply_to_ctk, installed_font_families
 from v2.ui.widgets.data_cascade import DataCascade
 from v2.ui.widgets.dialogs import CloseDialog, PromptDialog
 from v2.ui.widgets.lcars_widgets import MatrixIds, ThemedButton, ThemedLabel, bold_font
+from v2.ui.widgets.update_dialog import UpdateDialog
 
+logger = logging.getLogger(__name__)
 POLL_MS = 100
+UPDATE_CHECK_DELAY_MS = 3000
 SUBMENU_HEIGHT = 28
 NAV = (("dashboard", "01 DASHBOARD"), ("history", "02 HISTORIQUE"), ("logs", "03 LOGS"), ("settings", "04 RÉGLAGES"))
 SUBMENUS = {"history": HISTORY_SECTIONS, "settings": SETTINGS_SECTIONS}
@@ -50,6 +56,9 @@ class AppDeps:
     log_queue: "queue.Queue[tuple[str, str]]"
     reload_settings: Callable[[], tuple[Settings, str | None]]  # relit .env et l'applique au bot
     on_quit: Callable[[], None]
+    check_update: Callable[[], UpdateInfo] = check_for_update
+    install_update: Callable[..., str] = download_and_install_update
+    auto_update_check: bool = False  # activé par la racine de composition : jamais de réseau dans les tests
 
 
 class App(ctk.CTk):
@@ -86,6 +95,8 @@ class App(ctk.CTk):
         self.protocol("WM_DELETE_WINDOW", self._on_closing)
         self._jobs: set[str] = set()
         self._schedule(POLL_MS, self._poll)
+        if deps.auto_update_check:
+            self._schedule(UPDATE_CHECK_DELAY_MS, self._start_update_check)
 
     def _schedule(self, delay_ms: int, func: Callable[[], None]) -> None:
         """`after` suivi : tout est annulé à la destruction (aucun callback orphelin)."""
@@ -126,6 +137,7 @@ class App(ctk.CTk):
             get_settings=lambda: self.settings, reload_settings=self._reload_settings, set_theme=self.set_theme,
             on_accounts_changed=self._refresh_counts, log_buffer=self.log_buffer, log_queue=self.deps.log_queue,
             theme_store=self.deps.theme_store, paths=self.deps.paths,
+            check_update=lambda: self.deps.check_update(), install_update=self._install_update,
         )
 
     def _build_ui(self) -> None:
@@ -294,6 +306,28 @@ class App(ctk.CTk):
 
     def _show_prompt(self, request: PromptRequest) -> None:
         PromptDialog(self, self.theme, request)
+
+    # ------------------------------------------------------------------ mises à jour
+
+    def _install_update(self, info: UpdateInfo, progress: Callable[[int, int], None]) -> str:
+        """Appel bloquant (thread d'arrière-plan) : l'application s'arrête proprement avant l'installateur."""
+        return self.deps.install_update(info, progress, on_before_exit=self.deps.on_quit)
+
+    def _start_update_check(self) -> None:
+        run_in_background(self, lambda _progress: self.deps.check_update(), self._on_update_checked, schedule=self._schedule)
+
+    def _on_update_checked(self, info: UpdateInfo | None, error: BaseException | None) -> None:
+        if error is not None or info is None:
+            logger.debug("Vérification des mises à jour en erreur : %s", error)
+        elif info.error:
+            logger.info("Vérification des mises à jour impossible : %s", info.error)
+        elif not info.available:
+            logger.info("SignalBot V2 est à jour (v%s)", info.current_version)
+        elif self.deps.storage.trades.list_open():
+            logger.info("Mise à jour v%s disponible : proposée plus tard, des trades sont suivis", info.latest_version)
+        else:
+            logger.info("Mise à jour v%s disponible", info.latest_version)
+            UpdateDialog(self, self.theme, info, self._install_update, self._schedule)
 
     # ------------------------------------------------------------------ fermeture
 

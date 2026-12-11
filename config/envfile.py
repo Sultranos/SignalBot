@@ -3,9 +3,19 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Mapping
+from typing import Iterable, Mapping
 
 from dotenv import dotenv_values, set_key, unset_key
+
+
+def format_bool(value: bool) -> str:
+    return "true" if value else "false"
+
+
+def format_list(items: Iterable[str]) -> str | None:
+    """Liste -> valeur `.env` séparée par des virgules ; None (clé supprimée) si elle est vide."""
+    cleaned = [item.strip() for item in items if item.strip()]
+    return ",".join(cleaned) or None
 
 
 def update_env_file(path: Path | str, updates: Mapping[str, str | None]) -> None:

@@ -1,4 +1,4 @@
-"""Réglages : conteneur des sous-vues Apparence / Telegram & Symboles / Risk Management (mode Standard vs Engagé)."""
+"""Réglages : conteneur des sous-vues Apparence / Telegram & Symboles / Risk Management / Exécution & Système."""
 from __future__ import annotations
 
 from typing import Any
@@ -10,11 +10,12 @@ from v2.core.models import RiskMode
 from v2.core.risk import positions_in_engaged_mode
 from v2.ui.context import PageContext
 from v2.ui.pages.settings_appearance import AppearanceSection
+from v2.ui.pages.settings_execution import ExecutionSection
 from v2.ui.pages.settings_telegram import TelegramSection
 from v2.ui.widgets.lcars_widgets import ThemedButton, ThemedLabel, bold_font, mono_font
 
 SECTIONS = (("appearance", "47-04.1 // APPARENCE"), ("telegram", "47-04.2 // TELEGRAM & SYMBOLES"),
-            ("risk", "47-04.3 // RISK MANAGEMENT"))
+            ("risk", "47-04.3 // RISK MANAGEMENT"), ("execution", "47-04.4 // EXÉCUTION & SYSTÈME"))
 
 
 class RiskSection(ctk.CTkFrame):
@@ -92,7 +93,8 @@ class SettingsPage(ctk.CTkFrame):
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(0, weight=1)
         self.views: dict[str, ctk.CTkFrame] = {}
-        for key, cls in (("appearance", AppearanceSection), ("telegram", TelegramSection), ("risk", RiskSection)):
+        for key, cls in (("appearance", AppearanceSection), ("telegram", TelegramSection), ("risk", RiskSection),
+                         ("execution", ExecutionSection)):
             scroll = ctk.CTkScrollableFrame(self, fg_color="transparent")
             cls(scroll, ctx).pack(fill="both", expand=True, padx=8, pady=8)
             self.views[key] = scroll

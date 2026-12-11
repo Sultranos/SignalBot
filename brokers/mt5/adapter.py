@@ -111,6 +111,10 @@ class Mt5Broker(Broker):
                 and manager.standard_terminal() is not None):
             self._stop_handle(first.login)  # recréé sur le terminal standard au prochain accès
 
+    def set_base_terminal(self, path: str | None) -> None:
+        """Nouveau terminal standard (réglage MT5_DEFAULT_PATH) : utilisé par les prochains workers."""
+        self._manager.base_terminal = Path(path) if path else None
+
     def prepare(self, accounts: Sequence[AccountConfig]) -> None:
         """Au démarrage : attribue les terminaux, nettoie les terminaux isolés résiduels (sans trade suivi) et prépare
         les instances."""

@@ -6,17 +6,18 @@ Les appels au moteur sont bloquants : ils s'exécutent dans un thread pour garde
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import time
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Iterable, Sequence
 
-from v2.config.settings import TelegramSettings
+from v2.config.settings import SignalFilters, TelegramSettings
 from v2.core import events as ev
 from v2.core.engine import Engine
 from v2.core.events import EventBus
 from v2.core.models import AccountConfig
-from v2.signals.parser import parse_signal, parse_sl_update
+from v2.signals.parser import find_ignored_keyword, parse_signal, parse_sl_update
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,41 @@ def telethon_new_message(**kwargs: Any) -> Any:
     return events.NewMessage(**kwargs)
 
 
+def _normalize_sender(value: Any) -> str:
+    text = str(value).strip().lstrip("@").casefold()
+    return text[4:] if text.startswith("-100") and text[4:].isdigit() else text  # ID de canal : avec ou sans -100
+
+
+async def sender_identifiers(message: Any) -> set[str]:
+    """Identités de l'expéditeur (ID, @username, nom affiché, signature), normalisées pour la comparaison."""
+    found: set[str] = set()
+
+    def add(*values: Any) -> None:
+        found.update(_normalize_sender(v) for v in values if v not in (None, ""))
+
+    add(getattr(message, "sender_id", None), getattr(message, "post_author", None))
+    sender = getattr(message, "sender", None)
+    get_sender = getattr(message, "get_sender", None)
+    if sender is None and callable(get_sender):
+        try:
+            sender = get_sender()
+            sender = await sender if inspect.isawaitable(sender) else sender
+        except Exception:
+            logger.debug("Expéditeur illisible", exc_info=True)
+            sender = None
+    if sender is not None:
+        names = [getattr(sender, attr, None) for attr in ("first_name", "last_name")]
+        add(getattr(sender, "id", None), getattr(sender, "username", None), getattr(sender, "title", None),
+            getattr(sender, "name", None), " ".join(n for n in names if n))
+    return found
+
+
+def sender_allowed(identities: set[str], allowed: Iterable[str]) -> bool:
+    """Liste vide : tous les expéditeurs du canal sont acceptés ; sinon une identité doit correspondre (casse ignorée)."""
+    wanted = {_normalize_sender(a) for a in allowed if a.strip()}
+    return not wanted or bool(identities & wanted)
+
+
 class TelegramSource:
     def __init__(
         self, settings: TelegramSettings, engine: Engine, accounts: Callable[[], Sequence[AccountConfig]], bus: EventBus,
@@ -49,13 +85,14 @@ class TelegramSource:
         password_callback: Callable[[], str] | None = None, client_factory: Callable[..., Any] = telethon_client_factory,
         new_message_event: Callable[..., Any] = telethon_new_message, max_message_age_s: float = 120.0,
         min_message_length: int = 10, reconnect_initial_s: float = 2.0, reconnect_max_s: float = 60.0,
-        clock: Callable[[], float] = time.time,
+        clock: Callable[[], float] = time.time, filters: Callable[[], SignalFilters] | None = None,
     ) -> None:
         self._settings, self._engine, self._accounts, self._bus = settings, engine, accounts, bus
         self._session_path = session_path
         self._code_callback, self._password_callback = code_callback, password_callback
         self._client_factory, self._new_message_event = client_factory, new_message_event
         self._max_age_s, self._min_length = max_message_age_s, min_message_length
+        self._filters = filters or (lambda: SignalFilters(max_signal_age_s=int(self._max_age_s)))  # relu à chaque message
         self._backoff_initial_s, self._backoff_max_s = reconnect_initial_s, reconnect_max_s
         self._clock = clock
         self._lock: asyncio.Lock | None = None  # un signal à la fois, créé dans la boucle en cours
@@ -75,11 +112,19 @@ class TelegramSource:
         if getattr(message, "fwd_from", None) is not None:
             logger.info("Message %s ignoré (transféré)", message_id)
             return
-        if self._is_stale(message):
+        filters = self._filters()
+        if self._is_stale(message, filters.max_signal_age_s):
             logger.warning("Message %s ignoré : trop ancien (rattrapage après reconnexion ?)", message_id)
             self._bus.publish(ev.SignalRejected(signal_id=signal_id, reason="Message trop ancien"))
             return
         text = raw.strip()
+        if filters.allowed_senders and not sender_allowed(await sender_identifiers(message), filters.allowed_senders):
+            logger.info("[FILTRE] Message ignoré : expéditeur non autorisé (message %s)", message_id)
+            return
+        keyword = find_ignored_keyword(text, filters.ignored_keywords)
+        if keyword is not None:
+            logger.info("[FILTRE] Message ignoré : mot-clé ignoré '%s' (message %s)", keyword, message_id)
+            return
         lock = self._lock = self._lock or asyncio.Lock()
 
         update = parse_sl_update(text)  # un ajustement de SL est souvent une réponse courte : testé avant les filtres
@@ -104,9 +149,9 @@ class TelegramSource:
         async with lock:
             await asyncio.to_thread(self._engine.handle_signal, parsed.signal, self._accounts(), text)
 
-    def _is_stale(self, message: Any) -> bool:
+    def _is_stale(self, message: Any, max_age_s: float) -> bool:
         date = getattr(message, "date", None)
-        return date is not None and self._clock() - date.timestamp() > self._max_age_s
+        return date is not None and self._clock() - date.timestamp() > max_age_s
 
     async def _on_event(self, event: Any) -> None:
         await self.handle_message(event.message, event.raw_text)

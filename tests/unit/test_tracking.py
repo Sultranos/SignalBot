@@ -88,7 +88,7 @@ class Tp1ClosedTests(unittest.TestCase):
     def test_tp2_goes_to_break_even_and_tracking_ends(self):
         trade = make_trade(deferred=(fraction(due=NOW + 100),), pending_tickets=(9,))
         decision = evaluate(trade, view(tp1=False, tp2=True), NOW, PARAMS)
-        self.assertEqual(decision.actions, (CancelOrders((9,)), MoveStop(2, 2000.0)))
+        self.assertEqual(decision.actions, (CancelOrders((9,)), MoveStop(2, 2000.1)))  # offset par défaut : 1 pip = 0.1
         self.assertEqual(decision.trade.deferred, ())
         self.assertTrue(decision.finalize)
         self.assertIn("fractions différées annulées", decision.notes[0])

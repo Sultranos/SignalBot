@@ -154,7 +154,7 @@ def main() -> int:
 
     deps = AppDeps(settings=settings, storage=comp.storage, bus=comp.bus, controller=comp.controller, prompts=comp.prompts,
                    theme_store=comp.theme_store, paths=comp.paths, log_queue=comp.log_queue,
-                   reload_settings=comp.reload_settings, on_quit=comp.close)
+                   reload_settings=comp.reload_settings, on_quit=comp.close, auto_update_check=True)
     try:
         app: Any = App(deps)
         comp.runtime.start_background()

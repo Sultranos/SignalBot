@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 import uuid
 from dataclasses import dataclass
+from typing import Iterable
 
 from v2.core.models import Side, Signal, SlUpdate
 from v2.signals.symbols import ALIASES, canonical_symbol
@@ -34,6 +35,15 @@ _SL_UPDATE_RE = re.compile(
     re.I,
 )
 _WORD_RE = re.compile(r"[A-Z][A-Z0-9]*", re.I)
+
+
+def find_ignored_keyword(text: str, keywords: Iterable[str]) -> str | None:
+    """Premier mot-clé (insensible à la casse) contenu dans le message, ou None ; sert à rejeter RECAP, PROMO, BILAN..."""
+    haystack = text.casefold()
+    for keyword in keywords:
+        if keyword.strip() and keyword.strip().casefold() in haystack:
+            return keyword.strip()
+    return None
 
 
 @dataclass(frozen=True)

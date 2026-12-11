@@ -102,6 +102,17 @@ class HybridTerminalTests(BrokerTestCase):
         self.assertEqual(self.inspector.processes, [standard])
         self.assertEqual(self.inspector.calls, [(51, False)])  # jamais le pid 50
 
+    def test_the_standard_terminal_path_can_be_changed_live_from_the_settings(self):
+        self.build((1,), accounts=[make_account(1)], hybrid=True)
+        other = Path(self.tmp.name) / "Other" / "terminal64.exe"
+        other.parent.mkdir()
+        other.write_bytes(b"EXE")
+        self.broker.set_base_terminal(str(other))
+        self.assertEqual(self.manager.standard_terminal(), other)
+        self.broker.run(lambda s, p: None, [(self.accounts[0], None)])
+        self.assertEqual(Path(self.fakes[1].init_calls[0]["path"]), other)
+        self.assertFalse(self.fakes[1].init_calls[0]["portable"])
+
     def test_direct_session_follows_the_same_rule_and_frees_the_standard_terminal(self):
         self.build((1, 2), hybrid=True)
         with self.broker.session(self.accounts[0]) as session:

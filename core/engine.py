@@ -9,11 +9,12 @@ import logging
 import threading
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Callable, Sequence
 
 from v2.brokers.base import Broker, JobResult
 from v2.core import events as ev
-from v2.core import tracking
+from v2.core import risk, tracking
 from v2.core.events import EventBus
 from v2.core.maintenance import EmergencyJob, EmergencyReport, SlUpdateJob, SlUpdateReport, run_emergency, run_sl_update
 from v2.core.models import AccountConfig, Signal, SlUpdate, TradingParams
@@ -73,6 +74,10 @@ class Engine:
             return self._reject(signal, "Aucun compte actif")
 
         params = self._params  # figé pour tout le lot
+        outside_hours = risk.trading_hours_block(params, datetime.fromtimestamp(self._clock()))
+        if outside_hours:
+            logger.warning("Signal %s rejeté : %s", signal.signal_id, outside_hours)
+            return self._reject(signal, outside_hours)
         jobs = [(a, EntryJob(signal, params, self._storage.risk.get(a.login))) for a in targets]
         try:
             results = self._broker.run(run_entry, jobs)

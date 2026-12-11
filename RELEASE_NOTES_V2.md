@@ -1,12 +1,21 @@
 # SignalBot V2 — Note de mise à jour (V1 → V2)
 
-Version : `2.0.1` · Exécutable : `dist/SignalBotV2/SignalBotV2.exe` · Installateur : `dist/installer/SignalBotV2_Setup_2.0.1.exe` · Fichiers V1 : **inchangés**.
+Version : `2.2.0` · Exécutable : `dist/SignalBotV2/SignalBotV2.exe` · Installateur : `dist/installer/SignalBotV2_Setup_2.2.0.exe` · Fichiers V1 : **inchangés**.
 
 ---
 
 ## 1. Résumé exécutif
 
-**Nouveautés de la 2.0.1 :** installateur Windows (Inno Setup, installation dans `%LOCALAPPDATA%\SignalBotV2` sans droits administrateur, données utilisateur préservées à la mise à jour) et stratégie hybride des terminaux MT5.
+**Nouveautés de la 2.2.0 :** mise à jour via GitHub Releases (`core/updater.py`, bibliothèque standard uniquement). Vérification 3 secondes après l'ouverture (silencieuse hors ligne, reportée tant que des trades sont suivis), bouton *Vérifier les mises à jour* dans Réglages > Exécution & Système, installateur téléchargé dans le dossier temporaire puis lancé en `/SILENT` (taille et empreinte SHA-256 vérifiées). Depuis les sources, la page de la release s'ouvre dans le navigateur. L'installateur ferme puis relance le bot (`CloseApplications`, `RestartApplications`).
+
+**Nouveautés de la 2.1.0 :** tous les paramètres clés se règlent depuis l'interface Réglages (enregistrés dans `.env`, appliqués à chaud) :
+
+- **Filtrage Telegram** : `ALLOWED_SENDERS` (nom, `@username` ou ID ; vide = tous), `IGNORED_KEYWORDS` (ex. `RECAP,BILAN,PROMO,ANNULE`), `MAX_SIGNAL_AGE_SEC` (10 à 3600, défaut 120, sans redémarrage). Rejets journalisés `[FILTRE] Message ignoré : ...`.
+- **Exécution & Break-Even** : `BE_AUTO_ENABLED`, `BE_OFFSET_PIPS` (1 pip = 10 points, au-dessus d'un BUY / au-dessous d'un SELL), `MAX_DEVIATION_POINTS` (remplace `DEFAULT_DEVIATION`, toujours lu).
+- **Horaires & spread** : `TRADING_HOURS_ENABLED` / `TRADING_HOURS_RANGE` (heure locale, plages à cheval sur minuit acceptées), `MAX_SPREAD_POINTS` (0 = désactivé).
+- **Système MT5** : `MT5_DEFAULT_PATH` (remplace `MT5_PATH`, toujours lu), `MT5_MAGIC_NUMBER` (défaut 123456, refus de le modifier tant que des trades sont suivis).
+
+Les anciens `.env` restent valides : aucune clé n'est obligatoire. Nouveautés de la 2.0.1 : installateur Windows (Inno Setup, installation dans `%LOCALAPPDATA%\SignalBotV2` sans droits administrateur, données utilisateur préservées à la mise à jour) et stratégie hybride des terminaux MT5.
 
 **Pourquoi cette refonte ?** L'audit de la V1 a montré un code difficile à faire évoluer et risqué avec un compte réel : fichiers « fourre-tout » (`app_gui.py`, `main.py`), configuration rechargée à chaud via `importlib.reload`, JSON plats, mots de passe en clair, reconnexions MT5 répétées, et une interface qui parlait directement à MetaTrader 5.
 

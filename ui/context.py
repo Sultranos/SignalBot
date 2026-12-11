@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Callable
 
 from v2.config.settings import Settings
+from v2.core.updater import UpdateInfo
 from v2.storage import SqliteStorage
 from v2.ui.controllers import AppController
 from v2.ui.state import LogBuffer
@@ -35,3 +36,5 @@ class PageContext:
     log_queue: "queue.Queue[tuple[str, str]]"
     theme_store: ThemeStore
     paths: AppPaths
+    check_update: Callable[[], UpdateInfo] | None = None  # appel bloquant : à lancer hors du thread Tk
+    install_update: Callable[[UpdateInfo, Callable[[int, int], None]], str] | None = None

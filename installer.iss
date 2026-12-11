@@ -1,5 +1,5 @@
 ; Installateur de SignalBot V2 : compiler avec `ISCC installer.iss` après `python build.py`.
-#define MyAppVersion "2.0.1"
+#define MyAppVersion "2.2.0"
 ; Sortie de build.py (dossier du projet), sinon dist\ à côté du dossier du projet.
 #if DirExists("dist\SignalBotV2")
   #define BuildDir "dist\SignalBotV2"
@@ -21,6 +21,10 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayIcon={app}\SignalBotV2.exe
+; Mise à jour silencieuse (lancée par l'application) : SignalBotV2.exe et ses workers sont fermés pour être remplacés.
+; Pas d'AppMutex : l'application s'arrête elle-même avant l'installation, et un mutex ferait échouer l'installation silencieuse.
+CloseApplications=yes
+RestartApplications=yes
 
 [Languages]
 Name: "french"; MessagesFile: "compiler:Languages\French.isl"
@@ -44,3 +48,15 @@ Name: "{autodesktop}\SignalBot V2"; Filename: "{app}\SignalBotV2.exe"; Tasks: de
 
 [Run]
 Filename: "{app}\SignalBotV2.exe"; Description: "{cm:LaunchProgram,SignalBot V2}"; Flags: nowait postinstall skipifsilent
+; Installation silencieuse (mise à jour automatique) : relance du bot sauf si Windows l'a déjà redémarré.
+Filename: "{app}\SignalBotV2.exe"; Flags: nowait; Check: WizardSilent and AppNotRunning
+
+[Code]
+function AppNotRunning: Boolean;
+var
+  ResultCode: Integer;
+begin
+  Result := True;
+  if Exec(ExpandConstant('{cmd}'), '/C tasklist /FI "IMAGENAME eq SignalBotV2.exe" | find /I "SignalBotV2.exe"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    Result := ResultCode <> 0;
+end;

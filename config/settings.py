@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,9 +19,13 @@ from typing import Callable, Mapping, TypeVar
 from dotenv import dotenv_values
 
 from v2.core.models import RiskMode, TradingParams
+from v2.core.risk import parse_hours_range
 
 # Une fois compilé, les données (.env, base, logs) vivent à côté de l'exécutable.
 V2_DIR = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
+DEFAULT_MT5_PATH = r"C:\Program Files\MetaTrader 5\terminal64.exe"
+DEFAULT_MAGIC_NUMBER = 123456
+MAX_MAGIC_NUMBER = 2_147_483_647
 T = TypeVar("T")
 
 
@@ -44,11 +49,22 @@ class TelegramSettings:
 
 
 @dataclass(frozen=True)
+class SignalFilters:
+    """Filtres des messages Telegram, relus à chaque message : une modification s'applique sans redémarrage."""
+
+    allowed_senders: tuple[str, ...] = ()  # vide = tous les expéditeurs du canal
+    ignored_keywords: tuple[str, ...] = ()
+    max_signal_age_s: int = 120
+
+
+@dataclass(frozen=True)
 class Settings:
     trading: TradingParams
     telegram: TelegramSettings
     mt5_timeout_ms: int = 30000
-    base_terminal: str | None = None  # terminal MT5 à cloner pour les instances isolées
+    base_terminal: str | None = DEFAULT_MT5_PATH  # terminal MT5 standard (et modèle des instances isolées)
+    mt5_magic_number: int = DEFAULT_MAGIC_NUMBER
+    filters: SignalFilters = SignalFilters()
     ui_theme: str = "PICARD"
     symbol_overrides: Mapping[str, str] = MappingProxyType({})
     data_dir: Path = V2_DIR / "data"
@@ -79,18 +95,30 @@ class Settings:
             values = dict(env)
         reader = _Reader(values)
 
+        deviation = reader.get("MAX_DEVIATION_POINTS", None, int)  # DEFAULT_DEVIATION : ancien nom, toujours lu
         trading = TradingParams(
             risk_mode=reader.get("RISK_MODE", RiskMode.STANDARD, RiskMode.parse),
             # V1 : fraction (0.03) ; V2 : pourcentage (3.0)
             fixed_trade_risk_pct=reader.get("FIXED_TRADE_RISK_PCT", 0.03, float) * 100,
-            deviation=reader.get("DEFAULT_DEVIATION", 20, int),
+            deviation=deviation if deviation is not None else reader.get("DEFAULT_DEVIATION", 30, int),
             safe_zone_ratio=reader.get("SAFE_ZONE_PCT", 0.75, float),
             safe_zone_retracement_points=reader.get("SAFE_ZONE_RETRACEMENT_POINTS", 20.0, float),
             sniper_zone_ratio=reader.get("SNIPER_ZONE_PCT", 0.8, float),
             sniper_wait_s=reader.get("SNIPER_WAIT_S", 15.0, float),
             layer_delay_2_s=reader.get("LAYER_DELAY_2_S", 120.0, float),
             layer_delay_3_s=reader.get("LAYER_DELAY_3_S", 240.0, float),
+            be_auto_enabled=reader.get("BE_AUTO_ENABLED", True, parse_bool),
+            be_offset_pips=reader.get("BE_OFFSET_PIPS", 1.0, parse_float),
+            max_spread_points=reader.get("MAX_SPREAD_POINTS", 0, int),
+            trading_hours_enabled=reader.get("TRADING_HOURS_ENABLED", False, parse_bool),
+            trading_hours_range=reader.get("TRADING_HOURS_RANGE", "08:00-21:00", normalize_hours),
         )
+        filters = SignalFilters(
+            allowed_senders=reader.get("ALLOWED_SENDERS", (), parse_list),
+            ignored_keywords=reader.get("IGNORED_KEYWORDS", (), parse_list),
+            max_signal_age_s=reader.get("MAX_SIGNAL_AGE_SEC", 120, bounded_int(10, 3600)),
+        )
+        magic = reader.get("MT5_MAGIC_NUMBER", DEFAULT_MAGIC_NUMBER, bounded_int(1, MAX_MAGIC_NUMBER))
         channel_raw = values.get("TELEGRAM_CHANNEL_ID", "").strip()
         telegram = TelegramSettings(
             api_id=reader.get("TELEGRAM_API_ID", None, int),
@@ -108,9 +136,10 @@ class Settings:
         if problems:
             raise ConfigError(problems)
         return cls(
-            trading=trading, telegram=telegram, mt5_timeout_ms=timeout,
-            base_terminal=values.get("MT5_PATH", "").strip().strip('"') or None, ui_theme=theme,
-            symbol_overrides=MappingProxyType(overrides), env_file=env_file,
+            trading=trading, telegram=telegram, mt5_timeout_ms=timeout, filters=filters, mt5_magic_number=magic,
+            base_terminal=(values.get("MT5_DEFAULT_PATH", "").strip().strip('"') or values.get("MT5_PATH", "").strip().strip('"')
+                           or DEFAULT_MT5_PATH),  # MT5_PATH : ancien nom
+            ui_theme=theme, symbol_overrides=MappingProxyType(overrides), env_file=env_file,
         )
 
 
@@ -129,6 +158,39 @@ def _parse_symbol_map(raw: str) -> dict[str, str]:
     if not isinstance(data, dict):
         raise ValueError("un objet JSON est attendu")
     return {str(k): str(v) for k, v in data.items()}
+
+
+def parse_bool(raw: str) -> bool:
+    key = raw.strip().lower()
+    if key in {"1", "true", "yes", "on", "oui", "vrai"}:
+        return True
+    if key in {"0", "false", "no", "off", "non", "faux"}:
+        return False
+    raise ValueError("un booléen est attendu (true/false)")
+
+
+def parse_float(raw: str) -> float:
+    return float(raw.replace(",", "."))  # virgule décimale acceptée (saisie française)
+
+
+def parse_list(raw: str) -> tuple[str, ...]:
+    """Liste séparée par des virgules (ou points-virgules / retours à la ligne), sans doublon ni valeur vide."""
+    items = (part.strip() for part in re.split(r"[,;\n]", raw))
+    return tuple(dict.fromkeys(item for item in items if item))
+
+
+def bounded_int(low: int, high: int) -> Callable[[str], int]:
+    def parse(raw: str) -> int:
+        value = int(raw)
+        if not low <= value <= high:
+            raise ValueError(f"doit être compris entre {low} et {high}")
+        return value
+    return parse
+
+
+def normalize_hours(raw: str) -> str:
+    start, end = parse_hours_range(raw)
+    return f"{start:%H:%M}-{end:%H:%M}"
 
 
 class _Reader:

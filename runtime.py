@@ -9,6 +9,7 @@ Implémente le `RuntimePort` de `v2.ui.controllers` sans dépendre de l'interfac
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 import threading
 from pathlib import Path
@@ -16,7 +17,7 @@ from typing import Any, Awaitable, Callable, Sequence
 
 from v2.brokers.base import Broker, TerminalCheck
 from v2.config.profiles import AccountValidationError
-from v2.config.settings import Settings
+from v2.config.settings import DEFAULT_MAGIC_NUMBER, Settings
 from v2.core import events as ev
 from v2.core.engine import Engine
 from v2.core.events import EventBus
@@ -134,6 +135,8 @@ class BotRuntime:
         """Bouton TEST MT5 (bloquant, à appeler hors du thread Tk) : lance le terminal isolé du compte, vérifie la
         connexion et journalise solde, serveur et état Algo Trading. Lecture seule : aucun ordre."""
         account = self._storage.accounts.get(login, with_secrets=True)
+        if account is not None:
+            account = self._with_magic([account])[0]
         if account is None:
             check = TerminalCheck(login, False, error="compte introuvable")
             logger.error("[TEST MT5] compte #%s introuvable", login)
@@ -166,6 +169,9 @@ class BotRuntime:
         """Nouveaux réglages : pris en compte au signal suivant ; les identifiants Telegram exigent un redémarrage de l'écoute."""
         self._settings = settings
         self.engine.set_params(settings.trading)
+        set_terminal = getattr(self._broker, "set_base_terminal", None)
+        if set_terminal is not None:
+            set_terminal(settings.base_terminal)  # pris en compte par les prochains workers
 
     def shutdown(self) -> None:
         self._listen.stop()
@@ -186,11 +192,16 @@ class BotRuntime:
                 self._error("Comptes refusés, aucun trade possible : " + str(exc))
             return []
         self._accounts_error = ""
-        return accounts
+        return self._with_magic(accounts)
+
+    def _with_magic(self, accounts: Sequence[AccountConfig]) -> list[AccountConfig]:
+        """Le magic number réglé (MT5_MAGIC_NUMBER) remplace celui des comptes restés sur la valeur par défaut."""
+        magic = self._settings.mt5_magic_number
+        return [dataclasses.replace(a, magic_number=magic) if a.magic_number == DEFAULT_MAGIC_NUMBER else a for a in accounts]
 
     def _all_accounts(self) -> list[AccountConfig]:
         """Tous les comptes (même désactivés) : un trade ouvert doit rester suivi et l'urgence doit tout couvrir."""
-        return [a for a in self._storage.accounts.list(with_secrets=True) if a.password]
+        return self._with_magic([a for a in self._storage.accounts.list(with_secrets=True) if a.password])
 
     def _resolve_symbol(self, name: str) -> str:
         return resolve_broker_symbol(name, self._settings.symbol_overrides)
@@ -209,6 +220,7 @@ class BotRuntime:
         source = self._source_factory(
             self._settings.telegram, self.engine, self.accounts, self._bus,
             session_path=Path(self._settings.data_dir) / "telegram_v2", code_callback=code, password_callback=password,
+            filters=lambda: self._settings.filters,  # relus à chaque message : réglages appliqués à chaud
         )
         await source.run(stop)
 

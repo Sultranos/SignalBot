@@ -20,6 +20,7 @@ class TradeView:
     bid: float | None
     ask: float | None
     point: float
+    digits: int | None = None  # arrondi du prix de break-even (None : prix brut)
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,16 @@ class TrackingDecision:
 
 def safe_zone_trigger(entry_price: float, tp1_price: float, ratio: float) -> float:
     return entry_price + (tp1_price - entry_price) * ratio
+
+
+PIP_POINTS = 10  # 1 pip = 10 points (convention MT5 : 5 décimales FX, 3 JPY, 0.1 sur l'or)
+
+
+def break_even_price(trade: TrackedTrade, offset_pips: float, point: float, digits: int | None = None) -> float:
+    """Prix d'entrée décalé de `offset_pips` dans le sens du gain : au-dessus pour un BUY, en dessous pour un SELL."""
+    shift = offset_pips * PIP_POINTS * point
+    price = trade.entry_price + shift if trade.side.is_buy else trade.entry_price - shift
+    return round(price, digits) if digits is not None else price
 
 
 def _safe_zone(
@@ -125,13 +136,17 @@ def evaluate(trade: TrackedTrade, view: TradeView, now: float, params: TradingPa
         return TrackingDecision(trade, notes=("positions_get en erreur : suivi reporté",))
 
     if not view.tp1_open:
-        # TP1 fermé (TP atteint ou SL touché) : plus de fractions ni d'ordres en attente ; TP2 au break-even.
+        # TP1 fermé (TP atteint ou SL touché) : plus de fractions ni d'ordres en attente ; TP2 au break-even (si activé).
+        be_wanted = bool(view.tp2_open and trade.ticket_tp2 and params.be_auto_enabled)
+        if be_wanted and params.be_offset_pips > 0 and view.point <= 0:
+            return TrackingDecision(trade, notes=("spécifications du symbole indisponibles : break-even reporté",))
         notes = ("TP1 fermé : fractions différées annulées",) if trade.deferred else ()
         actions: list[Action] = []
         if trade.pending_tickets:
             actions.append(CancelOrders(trade.pending_tickets))
-        if view.tp2_open and trade.ticket_tp2:
-            actions.append(MoveStop(trade.ticket_tp2, trade.entry_price))
+        if be_wanted:
+            price = break_even_price(trade, params.be_offset_pips, view.point, view.digits)
+            actions.append(MoveStop(trade.ticket_tp2, price))
         return TrackingDecision(trade.replace(deferred=()), tuple(actions), finalize=True, notes=notes)
 
     if view.bid is None or view.ask is None:

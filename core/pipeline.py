@@ -6,6 +6,7 @@ parent enregistre (un seul écrivain en base).
 """
 from __future__ import annotations
 
+import logging
 import time
 from dataclasses import dataclass
 from typing import Callable
@@ -21,6 +22,7 @@ from v2.core.models import (
 )
 
 SNIPER_POLL_S = 0.25
+logger = logging.getLogger(__name__)
 
 
 # --------------------------------------------------------------------------- entrée
@@ -163,6 +165,11 @@ def run_entry(
         return EntryReport(login, risk_state=verdict.state, error=f"Données de marché indisponibles pour {symbol}",
                            account=state)
     entry_price = tick.ask if signal.side.is_buy else tick.bid
+    blocked = risk.spread_block(params, tick, spec.point)
+    if blocked:
+        logger.warning("[%s] %s", account.name, blocked)
+        return EntryReport(login, RiskDecision.reject(blocked, mode=params.risk_mode, drawdown_pct=verdict.drawdown_pct),
+                           verdict.state, account=state)
     loss = session.loss_per_lot(signal.side, symbol, entry_price, signal.stop_loss)
     decision = risk.size_trade(
         signal, account, params, spec, equity=state.equity, entry_price=entry_price,
@@ -230,7 +237,7 @@ def _track_one(session: BrokerSession, trade: TrackedTrade, params: TradingParam
     market_ok = tick is not None and spec is not None
     view = tracking.TradeView(
         tp1_open, tp2_open, tick.bid if market_ok else None, tick.ask if market_ok else None,
-        spec.point if spec else 0.0,
+        spec.point if spec else 0.0, spec.digits if spec else None,
     )
     decision = tracking.evaluate(trade, view, now, params)
     current, notes, errors, all_ok, closed = decision.trade, list(decision.notes), [], True, ""
